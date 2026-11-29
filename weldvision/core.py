@@ -24,7 +24,7 @@ import cv2
 import numpy as np
 
 DEFAULT_MODEL = 'facebook/sam-vit-huge'
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MAX_ITEMS = 1000
 MAX_MEMBER_BYTES = 400 * 1024 * 1024
 STATUS_NEW = "nowa"
@@ -184,6 +184,8 @@ class Sample:
     error: str = ""
     undo_history: list = field(default_factory=list, repr=False)
     redo_history: list = field(default_factory=list, repr=False)
+    image_group: str = ''
+    weld_number: int = 1
 
     @classmethod
     def from_file(cls, path, density=2.66):
@@ -240,11 +242,13 @@ class Sample:
                 "objetosc_cm3_m": m["volume_cm3_m"], "masa_g_m": m["mass_g_m"],
                 "masa_kg_m": m["mass_kg_m"], "kalibracja_mm": self.known_mm,
                 "data_analizy": self.analyzed_at, "data_zatwierdzenia": self.approved_at,
-                "komentarz": tr('Masa teoretyczna zaznaczonego przekroju, niekoniecznie uzysk stopiwa')}
+                "komentarz": tr('Masa teoretyczna zaznaczonego przekroju, niekoniecznie uzysk stopiwa'),
+                "id_zdjecia": self.image_group or self.uid, "nr_spoiny": self.weld_number}
 
     def meta(self):
         return {
             "uid": self.uid, "name": self.name, "source_name": self.source_name,
+            "image_group": self.image_group, "weld_number": self.weld_number,
             "original_path": self.original_path, "dimensions": list(self.dimensions),
             "density": self.density, "known_mm": self.known_mm,
             "cal_points": self.cal_points, "mm_per_px": self.mm_per_px,
@@ -276,7 +280,8 @@ class Sample:
             model_id=md.get("model_id", ""), analyzed_at=md.get("analyzed_at", ""),
             approved_at=md.get("approved_at", ""), min_area=int(md.get("min_area", 0)),
             close_size=int(md.get("close_size", 0)), revision=int(md.get("revision", 0)),
-            error=md.get("error", ""), **masks)
+            error=md.get("error", ""), image_group=md.get("image_group", ""),
+            weld_number=md.get("weld_number", 1), **masks)
         if sample.cal_points:
             sample.recalc_scale()
         return sample
@@ -295,6 +300,48 @@ class Project:
     def get(self, uid):
         return next((s for s in self.samples if s.uid == uid), None)
 
+    def welds_for(self, sample):
+        if not sample.image_group:
+            return [sample]
+        return sorted((s for s in self.samples if s.image_group == sample.image_group),
+                      key=lambda s: s.weld_number)
+
+    def add_weld(self, sample):
+        if len(self.samples) >= MAX_ITEMS:
+            raise ValueError(tr('Osiągnięto limit próbek projektu.'))
+        group = self.welds_for(sample)
+        if not sample.image_group:
+            sample.image_group = sample.uid
+            sample.weld_number = 1
+        number = max(s.weld_number for s in group) + 1
+        other = Sample(uid=uuid.uuid4().hex,
+                       name=f'{sample.source_name} / {tr("Spoina")} {number}',
+                       image_path=sample.image_path, source_name=sample.source_name,
+                       original_path=sample.original_path, dimensions=sample.dimensions,
+                       density=sample.density, known_mm=sample.known_mm,
+                       cal_points=[list(p) for p in sample.cal_points],
+                       mm_per_px=sample.mm_per_px, image_group=sample.image_group,
+                       weld_number=number)
+        self.samples.insert(self.samples.index(group[-1]) + 1, other)
+        self.mark_dirty()
+        return other
+
+    def sync_weld_calibration(self, sample):
+        for other in self.welds_for(sample):
+            if other is sample or (other.cal_points, other.known_mm, other.mm_per_px) == (
+                    sample.cal_points, sample.known_mm, sample.mm_per_px):
+                continue
+            other.cal_points = [list(p) for p in sample.cal_points]
+            other.known_mm = sample.known_mm
+            other.mm_per_px = sample.mm_per_px
+            other.undo_history.clear()
+            other.redo_history.clear()
+            if other.state == STATUS_APPROVED:
+                other.state = STATUS_REVIEW
+                other.approved_at = ''
+            other.revision += 1
+            self.mark_dirty()
+
     def mark_dirty(self):
         self.dirty = True
 
@@ -307,7 +354,7 @@ class Project:
 FIELDS = ["id", "probka", "zdjecie", "status", "metoda", "model", "piksele", "skala_mm_px",
           "tryb_kalibracji", "mm2_na_px2", "macierz_px_na_mm",
           "pole_mm2", "gestosc_g_cm3", "objetosc_cm3_m", "masa_g_m", "masa_kg_m",
-          "kalibracja_mm", "data_analizy", "data_zatwierdzenia", "komentarz"]
+          "kalibracja_mm", "data_analizy", "data_zatwierdzenia", "komentarz", "id_zdjecia", "nr_spoiny"]
 
 
 def csv_safe_text(value):
@@ -323,6 +370,58 @@ def csv_safe_text(value):
 
 def _csv_safe_row(row):
     return {key: csv_safe_text(value) for key, value in row.items()}
+
+
+WELD_TOTAL_FIELDS = ['id_zdjecia', 'zdjecie', 'liczba_spoin', 'spoiny_z_maska',
+                     'spoiny_zatwierdzone', 'piksele_nakladania', 'status_sumy',
+                     'pole_mm2', 'objetosc_cm3_m', 'masa_kg_m']
+
+
+def weld_group_totals(samples):
+    """Do not report partial or double-counted group measurements."""
+    groups = {}
+    for sample in samples:
+        if sample.image_group:
+            groups.setdefault(sample.image_group, []).append(sample)
+    rows = []
+    for gid, members in groups.items():
+        first = members[0]
+        factor = first.area_per_pixel()
+        union = np.zeros(first.dimensions, dtype=bool)
+        overlap = np.zeros(first.dimensions, dtype=bool)
+        valid = []
+        consistent = factor is not None
+        for sample in members:
+            consistent = consistent and (sample.dimensions == first.dimensions
+                                         and sample.calibration_matrix() == first.calibration_matrix())
+            if sample.dimensions != first.dimensions:
+                continue
+            mask = sample.mask() != 0
+            if np.any(mask):
+                valid.append(sample)
+                overlap |= union & mask
+                union |= mask
+        overlap_px = int(np.count_nonzero(overlap))
+        approved = sum(s.state == STATUS_APPROVED for s in valid)
+        status = ('overlap' if overlap_px else 'inconsistent_calibration' if not consistent else
+                  'incomplete' if len(valid) != len(members) else
+                  'approved' if approved == len(members) else 'review')
+        complete = status in ('approved', 'review')
+        area = int(np.count_nonzero(union)) * factor if complete else None
+        rows.append(dict(zip(WELD_TOTAL_FIELDS, [
+            gid, first.source_name, len(members), len(valid), approved, overlap_px, status,
+            area, area,
+            sum(s.summary()['masa_kg_m'] for s in members) if complete else None])))
+    return rows
+
+
+def weld_totals_csv(samples):
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=WELD_TOTAL_FIELDS, delimiter=';')
+    writer.writeheader()
+    for row in weld_group_totals(samples):
+        writer.writerow(_csv_safe_row(row))
+    return buf.getvalue().encode('utf-8-sig')
 
 
 def csv_content(project):
@@ -373,6 +472,7 @@ def save_project(project: Project, dest, backup=True, mark_clean=True):
                 meta["items"].append(data)
             z.writestr('project.json', json.dumps(meta, ensure_ascii=False, indent=2))
             z.writestr('summary.csv', csv_content(project))
+            z.writestr('sumy_spoin.csv', weld_totals_csv(project.samples))
             z.writestr('pomiary_liniowe.csv', measurements_csv(project.samples))
         with zipfile.ZipFile(tmp_path) as z:
             bad = z.testzip()
@@ -459,7 +559,7 @@ def load_project(path):
                                roi_end=tuple(info['roi_end']) if info.get('roi_end') else None,
                                state=STATUS_REVIEW if masks.get('mask_png') else STATUS_NEW, **masks)
                 else:
-                    if md.get('schema') not in (2, SCHEMA_VERSION):
+                    if md.get('schema') not in (2, 3, SCHEMA_VERSION):
                         raise ValueError(tr('Nieznana wersja formatu projektu'))
                     uid = info['uid']
                     if not re.fullmatch(r'[a-fA-F0-9]{32}', uid):
@@ -488,6 +588,22 @@ def load_project(path):
         ids = [s.uid for s in samples]
         if len(set(ids)) != len(ids):
             raise ValueError(tr('Zduplikowane identyfikatory próbek'))
+        groups = {}
+        for sample in samples:
+            if not sample.image_group:
+                continue
+            if (not isinstance(sample.image_group, str) or
+                    not re.fullmatch(r'[a-fA-F0-9]{32}', sample.image_group) or
+                    type(sample.weld_number) is not int or sample.weld_number < 1):
+                raise ValueError('Invalid weld group metadata')
+            members = groups.setdefault(sample.image_group, [])
+            if any(s.weld_number == sample.weld_number for s in members):
+                raise ValueError('Duplicate weld number')
+            if members and (sample.dimensions != members[0].dimensions or
+                            sample.calibration_matrix() != members[0].calibration_matrix() or
+                            Path(sample.image_path).read_bytes() != Path(members[0].image_path).read_bytes()):
+                raise ValueError('Weld group does not share source image and calibration')
+            members.append(sample)
         proj = Project(samples, path=str(path), storage=tmp)
         proj.active_id = md.get('active_id', samples[0].uid) if not legacy else samples[max(0, min(int(md.get('current_index', 0)), len(samples)-1))].uid
         if proj.active_id not in ids:
@@ -595,6 +711,8 @@ def export_results(project, destination, current_only=None):
         writer.writerow(_csv_safe_row(sample.summary()))
     (out / 'wyniki_zbiorcze.csv').write_bytes(buffer.getvalue().encode('utf-8-sig'))
     (out / 'pomiary_liniowe.csv').write_bytes(measurements_csv(samples))
+    if current_only is None:
+        (out / 'sumy_spoin.csv').write_bytes(weld_totals_csv(samples))
     from .excel_export import export_xlsx
     export_xlsx(out / 'wyniki_zbiorcze.xlsx',samples,FIELDS)
     # Also export a source photograph with dimension marks but with NO mask,

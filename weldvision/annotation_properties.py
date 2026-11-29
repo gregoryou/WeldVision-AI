@@ -30,6 +30,11 @@ class Properties(QGroupBox):
         self.failure.setWordWrap(True)
         layout.addWidget(self.failure)
         self.tabs = QTabWidget()
+        self.tabs.tabBar().hide()
+        self.page_picker = QComboBox()
+        self.page_picker.currentIndexChanged.connect(self.tabs.setCurrentIndex)
+        self.tabs.currentChanged.connect(self.page_picker.setCurrentIndex)
+        layout.addWidget(self.page_picker)
         layout.addWidget(self.tabs)
         self.widgets = {}
         fields = {
@@ -50,14 +55,16 @@ class Properties(QGroupBox):
                       ('controls', tr('Punkty kontrolne')), ('center', tr('Znacznik środka')),
                       ('center_size', tr('Znacznik [px]')), ('tick', tr('Kreska skali [px]'))]
         }
-        for name, rows in fields.items():
-            panel = QWidget()
-            form = QFormLayout(panel)
-            for key, label in rows:
-                widget, get, put = self._field(key)
-                form.addRow(label, widget)
-                self.widgets[key] = widget, get, put
-            self.tabs.addTab(panel, name)
+        for name, all_rows in fields.items():
+            for start in range(0, len(all_rows), 6):
+                rows = all_rows[start:start+6]
+                panel = QWidget()
+                form = QFormLayout(panel)
+                for key, label in rows:
+                    widget, get, put = self._field(key)
+                    form.addRow(label, widget)
+                    self.widgets[key] = widget, get, put
+                self.tabs.addTab(panel, name + (f' {start//6+1}' if len(all_rows)>6 else ''))
         panel = QWidget()
         form = QFormLayout(panel)
         self.name = QLineEdit()
@@ -90,6 +97,8 @@ class Properties(QGroupBox):
         self.diameter_label = QLabel(tr('Pokaż średnicę d'))
         form.addRow(self.diameter_label, self.diameter)
         self.tabs.addTab(panel, tr('Geometria'))
+        for i in range(self.tabs.count()):
+            self.page_picker.addItem(self.tabs.tabText(i))
         self.hide()
 
     def _field(self, key):

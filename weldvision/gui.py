@@ -32,7 +32,7 @@ from .core import (
     DEFAULT_MODEL, Project, Sample, STATUS_APPROVED, STATUS_ERROR, STATUS_NEW, STATUS_READY,
     STATUS_REVIEW, clip_mask_roi, clean_mask, export_results, from_png,
     image_read, load_project, metrics, now_iso, png_bytes, roi_tuple,
-    save_project, scaled_roi
+    save_project, scaled_roi, weld_group_totals
 )
 
 STATUS_DISPLAY = {
@@ -108,6 +108,10 @@ class MainWindow(QMainWindow):
         left_layout.addWidget(self.search_samples)
         left_layout.addWidget(self.list_widget, 1)
         left_layout.addWidget(b_add)
+        self.add_weld_button = QPushButton(tr('Dodaj kolejną spoinę'))
+        self.add_weld_button.clicked.connect(self.add_weld)
+        self.add_weld_button.setEnabled(False)
+        left_layout.addWidget(self.add_weld_button)
         left_layout.addWidget(b_remove)
         nav = QHBoxLayout()
         nav.addWidget(b_prev)
@@ -141,7 +145,8 @@ class MainWindow(QMainWindow):
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName('analysis_tabs')
-        self.tabs.setMinimumWidth(315)
+        self.tabs.setMinimumWidth(340)
+        self.tabs.tabBar().hide()
         self._tab_calibration()
         self._tab_edit()
         self._tab_ai()
@@ -151,6 +156,12 @@ class MainWindow(QMainWindow):
         sidebar = QWidget()
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(0, 0, 0, 0)
+        self.step_picker = QComboBox()
+        for i in range(self.tabs.count()):
+            self.step_picker.addItem(self.tabs.tabText(i))
+        self.step_picker.currentIndexChanged.connect(self.tabs.setCurrentIndex)
+        self.tabs.currentChanged.connect(self.step_picker.setCurrentIndex)
+        sidebar_layout.addWidget(self.step_picker)
         sidebar_layout.addWidget(self.tabs, 1)
         steps = QHBoxLayout()
         self.back_step = QPushButton(tr('← Wstecz'))
@@ -175,7 +186,10 @@ class MainWindow(QMainWindow):
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
         split.setStretchFactor(2, 0)
-        split.setSizes([235, 1000, 355])
+        split.setSizes([210, 1000, 400])
+        split.setHandleWidth(0)
+        for index in (1, 2):
+            split.handle(index).setEnabled(False)
         self.setCentralWidget(split)
         self.splitter = split
         self.progress = QProgressBar()
@@ -187,6 +201,8 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.status_label)
 
     def _tab_calibration(self):
+        pages = QTabWidget()
+        pages.setUsesScrollButtons(False)
         panel = QWidget()
         l = QVBoxLayout(panel)
         f = QFormLayout()
@@ -226,6 +242,10 @@ class MainWindow(QMainWindow):
         self.undo_cal_btn=QPushButton(tr('Cofnij ostatnią operację (Ctrl+Z)'))
         self.undo_cal_btn.clicked.connect(self.canvas.undo)
         l.addWidget(self.undo_cal_btn)
+        l.addStretch(1)
+        pages.addTab(panel, tr('Skala'))
+        panel = QWidget()
+        l = QVBoxLayout(panel)
         density_group = QGroupBox(tr('Gęstość materiału'))
         den = QFormLayout(density_group)
         self.density = QDoubleSpinBox()
@@ -257,20 +277,23 @@ class MainWindow(QMainWindow):
         self.cal_tip.setStyleSheet('color:#64748b')
         l.addWidget(self.cal_tip)
         l.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(panel)
-        self.calibration_tab = scroll
-        self.tabs.addTab(scroll, tr('Kalibracja'))
+        pages.addTab(panel, tr('Seria'))
+        self.calibration_tab = pages
+        self.tabs.addTab(pages, tr('Kalibracja'))
 
     def _tab_linear_measurement(self):
+        self.measurement_tab = QTabWidget()
+        self.measurement_tab.setUsesScrollButtons(False)
         panel=QWidget()
         l=QVBoxLayout(panel)
         tip=QLabel(tr('Na zdjęciu widać tylko oznaczenia pomiarowe. Powiększaj kółkiem myszy. Środkowy przycisk przesuwa obraz.'))
         tip.setWordWrap(True)
         l.addWidget(tip)
         self.geometry_panel = GeometryPanel(self)
-        l.addWidget(self.geometry_panel)
+        l.addWidget(self.geometry_panel, 1)
+        self.measurement_tab.addTab(panel, tr('Geometria'))
+        panel=QWidget()
+        l=QVBoxLayout(panel)
         self.measurement_group = QGroupBox(tr('Grubość spoiny i blach'))
         ml = QVBoxLayout(self.measurement_group)
         self.measure_type = QComboBox()
@@ -316,11 +339,8 @@ class MainWindow(QMainWindow):
         hint.setWordWrap(True)
         l.addWidget(hint)
         l.addStretch(1)
-        scroll=QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(panel)
-        self.measurement_tab = scroll
-        self.tabs.addTab(scroll,tr('Pomiar'))
+        self.measurement_tab.addTab(panel, tr('Wymiary'))
+        self.tabs.addTab(self.measurement_tab,tr('Pomiar'))
 
     def _tab_changed(self, index):
         self.canvas.geometry.flush_pending()
@@ -364,6 +384,8 @@ class MainWindow(QMainWindow):
             self.next_step.setText(tr('Dalej → {}').format(f'{self.tabs.tabText(index + 1)}'))
 
     def _tab_ai(self):
+        self.analysis_tab = QTabWidget()
+        self.analysis_tab.setUsesScrollButtons(False)
         panel = QWidget()
         l = QVBoxLayout(panel)
         self.ai_model = QComboBox()
@@ -393,7 +415,7 @@ class MainWindow(QMainWindow):
         f2.addRow(tr('Min. wyspa [px]:'), self.min_area)
         f2.addRow(tr('Domknięcie [px]:'), self.morph_size)
         l.addLayout(f2)
-        self.ai_selected_btn = QPushButton(tr('Utwórz maskę AI — bieżąca próbka'))
+        self.ai_selected_btn = QPushButton(tr('Analizuj wybraną spoinę'))
         self.ai_selected_btn.clicked.connect(lambda: self.start_ai(False))
         self.ai_batch_btn = QPushButton(tr('Analizuj przygotowane zdjęcia'))
         self.ai_batch_btn.clicked.connect(lambda: self.start_ai(True))
@@ -402,24 +424,34 @@ class MainWindow(QMainWindow):
         self.stop_btn.clicked.connect(self.cancel_ai)
         self.stop_btn.setEnabled(False)
         l.addWidget(self.ai_selected_btn)
+        self.ai_group_btn = QPushButton(tr('Analizuj wszystkie spoiny'))
+        self.ai_group_btn.setToolTip(tr('Analizuj przygotowane spoiny na bieżącym zdjęciu.'))
+        self.ai_group_btn.clicked.connect(lambda: self.start_ai(True, group_only=True))
+        l.addWidget(self.ai_group_btn)
         l.addWidget(self.ai_batch_btn)
         l.addWidget(self.stop_btn)
         diag = QPushButton(tr('Sprawdź pakiety AI i CUDA'))
         diag.clicked.connect(self.diagnose_ai)
         l.addWidget(diag)
+        l.addStretch(1)
+        self.analysis_tab.addTab(panel, tr('AI'))
+        panel = QWidget()
+        l = QVBoxLayout(panel)
         self._analysis_review(l)
+        l.addStretch(1)
+        self.analysis_tab.addTab(panel, tr('Korekta'))
+        panel = QWidget()
+        l = QVBoxLayout(panel)
         self.ai_info = QLabel(tr('Analiza odbywa się w osobnym procesie. Gdy brakuje pakietu, program pokaże jego nazwę i interpreter.'))
         self.ai_info.setWordWrap(True)
         l.addWidget(self.ai_info)
         self.ai_log = QTextEdit()
         self.ai_log.setReadOnly(True)
         self.ai_log.setPlaceholderText(tr('Komunikaty analizy...'))
-        self.ai_log.setMinimumHeight(170)
+        self.ai_log.setMinimumHeight(80)
         l.addWidget(self.ai_log)
         l.addStretch(1)
-        self.analysis_tab = QScrollArea()
-        self.analysis_tab.setWidgetResizable(True)
-        self.analysis_tab.setWidget(panel)
+        self.analysis_tab.addTab(panel, tr('Log'))
         self.tabs.addTab(self.analysis_tab, tr('Analiza'))
 
     def _tab_edit(self):
@@ -511,6 +543,10 @@ class MainWindow(QMainWindow):
                     (tr('Masa [kg/m]:'),self.lbl_kgpm)]:
             form.addRow(a,b)
         l.addLayout(form)
+        self.group_result = QLabel()
+        self.group_result.setWordWrap(True)
+        self.group_result.setStyleSheet('font-weight:600')
+        l.addWidget(self.group_result)
         self.science_note=QLabel(tr('Pole [mm²] i objętość [cm³/m] mają tę samą LICZBĘ, ponieważ 1 mm² × 1 m = 1 cm³. Jednostki są różne. Jest to teoretyczna objętość i masa na metr przy niezmiennym przekroju; nie oznacza automatycznie zużycia drutu ani uzysku stopiwa. Dokładność zależy od kalibracji siatki i maski.'))
         self.science_note.setWordWrap(True)
         self.science_note.setStyleSheet('color:#64748b')
@@ -573,7 +609,7 @@ class MainWindow(QMainWindow):
         panel = QWidget()
         self.about_tab = panel
         layout = QVBoxLayout(panel)
-        title = QLabel('WeldVision AI 3.5.1')
+        title = QLabel('WeldVision AI 3.6.0')
         title.setStyleSheet('font-size:20px; font-weight:600;')
         layout.addWidget(title)
         description = QLabel(tr('Pomiary przekrojów i gardzieli spoin na zdjęciach makroskopowych. Segmentacja SAM i ręczna korekta maski. Projekty .weldproj.'))
@@ -841,6 +877,20 @@ class MainWindow(QMainWindow):
         self._refresh_list()
         self._select_id(added[0].uid)
 
+    def add_weld(self):
+        sample = self._sample()
+        if not sample or self.process is not None:
+            return
+        self._commit_current()
+        try:
+            other = self.project.add_weld(sample)
+        except ValueError as exc:
+            self.statusBar().showMessage(str(exc), 6000)
+            return
+        self._refresh_list()
+        self._select_id(other.uid)
+        self.tabs.setCurrentWidget(self.mask_settings_tab)
+
     def _select_id(self,uid):
         for i,s in enumerate(self.project.samples):
             if s.uid==uid:
@@ -914,6 +964,7 @@ class MainWindow(QMainWindow):
         if not pts and s.mm_per_px != self.canvas.mm_per_px:
             s.mm_per_px = self.canvas.mm_per_px
             changed = True
+        self.project.sync_weld_calibration(s)
         geometry_changed = (s.geometry_objects != self.canvas.geometry.items or
                             s.measurements != self.canvas.measurements)
         if geometry_changed:
@@ -1008,6 +1059,9 @@ class MainWindow(QMainWindow):
         self._update_measurements()
         self.geometry_panel.refresh()
         s=self._sample()
+        self.add_weld_button.setEnabled(bool(s and self.process is None))
+        self.ai_group_btn.setEnabled(bool(s and self.process is None and len(self.project.welds_for(s)) > 1))
+        self.group_result.clear()
         if not s:
             for lbl in (self.lbl_px,self.lbl_area,self.lbl_vol,self.lbl_gpm,self.lbl_kgpm):
                 lbl.setText('—')
@@ -1024,6 +1078,19 @@ class MainWindow(QMainWindow):
                                  (self.lbl_gpm,'mass_g_m',4),(self.lbl_kgpm,'mass_kg_m',6)]:
             label.setText(missing or f'{m[key]:.{digits}f}')
         self.lbl_status.setText(tr('Status próbki: ') + tr(STATUS_DISPLAY.get(s.state, ('?', s.state))[1]))
+        if s.image_group:
+            members = self.project.welds_for(s)
+            total = weld_group_totals(members)[0]
+            title = tr('Spoina {0} / liczba spoin: {1}').format(s.weld_number, len(members))
+            if total['pole_mm2'] is not None:
+                status = tr('Zatwierdzona suma') if total['status_sumy'] == 'approved' else tr('Suma do weryfikacji')
+                title += '\n' + status + f": A = {total['pole_mm2']:.4f} mm²; V = {total['objetosc_cm3_m']:.4f} cm³/m"
+            else:
+                status = {'overlap': tr('Maski nakładają się — popraw obrysy.'),
+                          'inconsistent_calibration': tr('Sprawdź wspólną kalibrację.'),
+                          'incomplete': tr('Uzupełnij maski wszystkich spoin.')}.get(total['status_sumy'], '')
+                title += '\n' + status
+            self.group_result.setText(title)
         self._update_correction_workflow(s, area_per_pixel is not None, m['px2'] > 0)
 
     def _update_correction_workflow(self, sample, calibrated=False, has_mask=False):
@@ -1073,7 +1140,8 @@ class MainWindow(QMainWindow):
             for i,s in enumerate(self.project.samples):
                 display=STATUS_DISPLAY.get(s.state,('?',s.state))
                 suffix=' · ROI/FG' if s.ready() and s.state==STATUS_NEW else ''
-                self.list_widget.addItem(f'{display[0]} {i+1:03d}  {s.name}{suffix}')
+                weld = f' · {tr("Spoina")} {s.weld_number}' if s.image_group else ''
+                self.list_widget.addItem(f'{display[0]} {i+1:03d}  {s.name}{weld}{suffix}')
                 self.list_widget.item(i).setToolTip(
                     tr('{} | {} | Status: {}').format(f'{s.name}', f'{s.source_name}', tr(display[1])))
             if self.project.samples and row>=0:
@@ -1196,7 +1264,7 @@ class MainWindow(QMainWindow):
                     s.cal_points=[[p[0]*dx/sx,p[1]*dy/sy] for p in src.cal_points]
                     s.recalc_scale()
                     changed=True
-            if do_roi:
+            if do_roi and (not src.image_group or src.image_group != s.image_group):
                 s.roi_start,s.roi_end=scaled_roi(src.roi_start,src.roi_end,src.dimensions,s.dimensions)
                 changed=True
             if changed:
@@ -1205,6 +1273,8 @@ class MainWindow(QMainWindow):
                     s.approved_at=''
                 s.revision+=1
                 self.project.mark_dirty()
+        for s in self.project.samples:
+            self.project.sync_weld_calibration(s)
         self._refresh_list()
         self._update_status()
         if skipped:
@@ -1242,7 +1312,7 @@ class MainWindow(QMainWindow):
     def _update_status(self):
         name=Path(self.project.path).name if self.project.path else tr('Nowy projekt')
         star=f' • {tr('niezapisane zmiany')}' if self.project.dirty else ''
-        self.setWindowTitle(f'WeldVision AI 3.5.1 — {name}{star}')
+        self.setWindowTitle(f'WeldVision AI 3.6.0 — {name}{star}')
         self.status_label.setText(tr('{} próbek · {}').format(f'{len(self.project.samples)}', tr('niezapisane zmiany' if self.project.dirty else 'zapisane')))
         self.action_save.setEnabled(bool(self.project.samples))
 
@@ -1467,9 +1537,11 @@ class MainWindow(QMainWindow):
         indices=np.linspace(0,len(xs)-1,min(limit,len(xs)),dtype=int)
         return [[float(xs[i]),float(ys[i])] for i in indices]
 
-    def _prepare_tasks(self,batch):
+    def _prepare_tasks(self,batch,group_only=False):
         self._commit_current()
-        samples = self.project.samples if batch else [self._sample()]
+        current = self._sample()
+        samples = self.project.welds_for(current) if group_only and current else (
+            self.project.samples if batch else [current])
         tasks=[]
         skipped=[]
         for s in samples:
@@ -1488,7 +1560,7 @@ class MainWindow(QMainWindow):
                           'roi':roi,'pos':pos,'neg':neg})
         return tasks,skipped
 
-    def start_ai(self,batch,mode='sam'):
+    def start_ai(self,batch,mode='sam',group_only=False):
         if self.process:
             QMessageBox.information(self,tr('Analiza AI'),tr('Inne zadanie już działa.'))
             return
@@ -1499,7 +1571,7 @@ class MainWindow(QMainWindow):
                 tr('Wynik jest zatwierdzony. Ponowna segmentacja zastąpi jego maskę. Kontynuować?'),
                 QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:
                 return
-        tasks,skipped=self._prepare_tasks(batch)
+        tasks,skipped=self._prepare_tasks(batch, group_only)
         if not tasks:
             QMessageBox.information(self,tr('Analiza AI'),
                 tr('Brak zdjęć gotowych do analizy. Narysuj ROI lub FG na co najmniej jednej próbce.'))
@@ -1649,6 +1721,7 @@ class MainWindow(QMainWindow):
                     self._loading=True
                     self.canvas.begin_edit()
                     self.canvas.mask=mask.copy()
+                    self.analysis_tab.setCurrentIndex(1)
                     self.canvas.invalidate_layers()
                     self.show_mask.setChecked(True)
                     self.show_marks.setChecked(False)
