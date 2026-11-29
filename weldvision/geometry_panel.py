@@ -564,6 +564,9 @@ class GeometryPanel(QGroupBox):
         layout = QVBoxLayout(dialog)
         scroll = QScrollArea(dialog)
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         label = QLabel()
         label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         w, h = image.size
@@ -578,6 +581,8 @@ class GeometryPanel(QGroupBox):
         def zoom(state):
             label.setPixmap(pix if state else fitted)
             label.adjustSize()
+            if state:
+                scroll.setFocus()
         native.toggled.connect(zoom)
         layout.addWidget(native)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |

@@ -3,7 +3,7 @@ setlocal
 chcp 65001 >nul
 set "PYTHONUTF8=1"
 echo ============================================================
-echo  WELDVISION AI 3.5.0 - Instalacja Windows / RTX NVIDIA
+echo  WELDVISION AI 3.6.0 - Instalacja Windows / RTX NVIDIA
  echo ============================================================
 echo.
 echo ETAP 1/2 - biblioteki programu i izolowane srodowisko Python
