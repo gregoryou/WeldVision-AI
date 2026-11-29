@@ -520,7 +520,7 @@ def _zip_checked(z):
 
 
 def load_project(path):
-    """Czyta formaty v1, v2 i v3. Stan UI zmienia się dopiero po sukcesie."""
+    """Czyta formaty v1, v2, v3 i v4. Stan UI zmienia się dopiero po sukcesie."""
     path = Path(path).resolve()
     tmp = tempfile.TemporaryDirectory(prefix='weldvision_project_')
     samples = []
@@ -714,7 +714,7 @@ def export_results(project, destination, current_only=None):
     if current_only is None:
         (out / 'sumy_spoin.csv').write_bytes(weld_totals_csv(samples))
     from .excel_export import export_xlsx
-    export_xlsx(out / 'wyniki_zbiorcze.xlsx',samples,FIELDS)
+    export_xlsx(out / 'wyniki_zbiorcze.xlsx',samples,FIELDS, include_totals=current_only is None)
     # Also export a source photograph with dimension marks but with NO mask,
     # colored segmentation or calibration markers (separate from *_wynik.png).
     from .photo_annotations import export_photo

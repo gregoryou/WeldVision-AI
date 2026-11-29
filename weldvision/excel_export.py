@@ -61,7 +61,7 @@ def _sheet_xml(rows, widths):
     return ''.join(xml)
 
 
-def export_xlsx(path, samples, fields):
+def export_xlsx(path, samples, fields, include_totals=True):
     path=Path(path)
     result_rows=[[name for name in fields]]
     measure_rows=[[tr('ID próbki'),tr('Próbka'),tr('Nr'),tr('Typ'),tr('Wymiar [mm]'),
@@ -113,7 +113,7 @@ def export_xlsx(path, samples, fields):
                [tr('Obliczenia'),tr('Eksport zawiera migawkę wyników. Po zmianie projektu wykonaj nowy eksport.')],
                [tr('Pomiary historyczne'),tr('a z wersji 3.2.x nie jest traktowane jako wynik i wymaga ponownego pomiaru.')]]
     from .core import WELD_TOTAL_FIELDS, weld_group_totals
-    total_rows = [WELD_TOTAL_FIELDS] + [[row.get(k) for k in WELD_TOTAL_FIELDS] for row in weld_group_totals(samples)]
+    total_rows = [WELD_TOTAL_FIELDS] + [[row.get(k) for k in WELD_TOTAL_FIELDS] for row in (weld_group_totals(samples) if include_totals else [])]
     sheets=[(tr('Wyniki'),result_rows,[36,27,28,18,18,30,15,16,22,17,32,16,17,18,17,18,17,27,27,40]),
             (tr('Pomiary'),measure_rows,[36,27,8,20,17,32,62,18,19,13,40,24,28,36,55,14,14,14,34,14]),
             (tr('Opis'),info_rows,[28,92]),

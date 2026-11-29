@@ -82,6 +82,7 @@ class MainWindow(QMainWindow):
 
         self.list_widget = QListWidget()
         self.list_widget.setMinimumWidth(180)
+        self.list_widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.search_samples = QLineEdit()
         self.search_samples.setPlaceholderText(tr('Szukaj próbki lub zdjęcia...'))
         self.search_samples.textChanged.connect(self._filter_samples)
@@ -146,6 +147,7 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget()
         self.tabs.setObjectName('analysis_tabs')
         self.tabs.setMinimumWidth(340)
+        self.tabs.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.tabs.tabBar().hide()
         self._tab_calibration()
         self._tab_edit()
@@ -347,6 +349,8 @@ class MainWindow(QMainWindow):
         # Measurement tab keeps its annotations separate from mask, ROI and seeds.
         clean=self.tabs.currentWidget() is self.measurement_tab
         self.canvas.clean_measurement_view=clean
+        self.canvas.show_group_overlay = self.tabs.currentWidget() is self.results_tab
+        self.canvas.invalidate_layers()
         self.canvas.show_measurement_annotations=False
         self.show_mask.setEnabled(not clean)
         self.show_marks.setEnabled(not clean)
@@ -417,6 +421,7 @@ class MainWindow(QMainWindow):
         l.addLayout(f2)
         self.ai_selected_btn = QPushButton(tr('Analizuj wybraną spoinę'))
         self.ai_selected_btn.clicked.connect(lambda: self.start_ai(False))
+        self.ai_selected_btn.setToolTip(tr('Segmentacja zastępuje tylko maskę aktywnej spoiny.'))
         self.ai_batch_btn = QPushButton(tr('Analizuj przygotowane zdjęcia'))
         self.ai_batch_btn.clicked.connect(lambda: self.start_ai(True))
         self.ai_batch_btn.setStyleSheet('font-weight:600')
@@ -446,6 +451,7 @@ class MainWindow(QMainWindow):
         self.ai_info.setWordWrap(True)
         l.addWidget(self.ai_info)
         self.ai_log = QTextEdit()
+        self.ai_log.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.ai_log.setReadOnly(True)
         self.ai_log.setPlaceholderText(tr('Komunikaty analizy...'))
         self.ai_log.setMinimumHeight(80)
@@ -888,6 +894,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(str(exc), 6000)
             return
         self._refresh_list()
+        self.search_samples.clear()
         self._select_id(other.uid)
         self.tabs.setCurrentWidget(self.mask_settings_tab)
 
@@ -1062,6 +1069,8 @@ class MainWindow(QMainWindow):
         self.add_weld_button.setEnabled(bool(s and self.process is None))
         self.ai_group_btn.setEnabled(bool(s and self.process is None and len(self.project.welds_for(s)) > 1))
         self.group_result.clear()
+        self.canvas.group_mask = None
+        self.canvas.invalidate_layers()
         if not s:
             for lbl in (self.lbl_px,self.lbl_area,self.lbl_vol,self.lbl_gpm,self.lbl_kgpm):
                 lbl.setText('—')
@@ -1081,6 +1090,12 @@ class MainWindow(QMainWindow):
         if s.image_group:
             members = self.project.welds_for(s)
             total = weld_group_totals(members)[0]
+            combined = np.zeros(s.dimensions, np.uint8)
+            for member in members:
+                if member.dimensions == s.dimensions:
+                    np.maximum(combined, member.mask(), out=combined)
+            self.canvas.group_mask = combined
+            self.canvas.invalidate_layers()
             title = tr('Spoina {0} / liczba spoin: {1}').format(s.weld_number, len(members))
             if total['pole_mm2'] is not None:
                 status = tr('Zatwierdzona suma') if total['status_sumy'] == 'approved' else tr('Suma do weryfikacji')
@@ -1643,6 +1658,7 @@ class MainWindow(QMainWindow):
             self.progress.setValue(0)
             self.progress.show()
         self.tabs.setCurrentWidget(self.analysis_tab)
+        self.analysis_tab.setCurrentIndex(0)
         self._update_results()
         self._append_log(tr('Interpreter procesu: ')+self.worker_python)
         self.process.start()
@@ -1726,6 +1742,8 @@ class MainWindow(QMainWindow):
                     self.show_mask.setChecked(True)
                     self.show_marks.setChecked(False)
                     self._loading=False
+                    self._update_results()
+                elif self._sample() and s.image_group and s.image_group == self._sample().image_group:
                     self._update_results()
                 self._refresh_list()
                 self._update_status()
