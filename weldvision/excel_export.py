@@ -61,7 +61,7 @@ def _sheet_xml(rows, widths):
     return ''.join(xml)
 
 
-def export_xlsx(path, samples, fields):
+def export_xlsx(path, samples, fields, include_totals=True):
     path=Path(path)
     result_rows=[[name for name in fields]]
     measure_rows=[[tr('ID próbki'),tr('Próbka'),tr('Nr'),tr('Typ'),tr('Wymiar [mm]'),
@@ -104,7 +104,7 @@ def export_xlsx(path, samples, fields):
                 r.value if r.unit == '°' else None
             ])
     info_rows=[[tr('Metadane'),tr('Wartość')],
-               [tr('Wersja'),'WeldVision AI 3.5.1'],
+               [tr('Wersja'),'WeldVision AI 3.6.0'],
                [tr('Utworzono UTC'),datetime.now(timezone.utc).isoformat(timespec='seconds')],
                [tr('Definicja a'),tr('Największy równoramienny trójkąt wpisany w ręcznie wyznaczony kontur spoiny; ISO 2553:2019')],
                [tr('Dokładność a'),tr('Przybliżenie zależne od gęstości punktów konturu, wskazania powierzchni i brzegów. Promień odrzuconego pomiaru pozostaje w kolumnie r.')],
@@ -112,9 +112,12 @@ def export_xlsx(path, samples, fields):
                [tr('Uwaga'),tr('Pole [mm²] i objętość [cm³/m] są liczbowo równe na metr długości')],
                [tr('Obliczenia'),tr('Eksport zawiera migawkę wyników. Po zmianie projektu wykonaj nowy eksport.')],
                [tr('Pomiary historyczne'),tr('a z wersji 3.2.x nie jest traktowane jako wynik i wymaga ponownego pomiaru.')]]
+    from .core import WELD_TOTAL_FIELDS, weld_group_totals
+    total_rows = [WELD_TOTAL_FIELDS] + [[row.get(k) for k in WELD_TOTAL_FIELDS] for row in (weld_group_totals(samples) if include_totals else [])]
     sheets=[(tr('Wyniki'),result_rows,[36,27,28,18,18,30,15,16,22,17,32,16,17,18,17,18,17,27,27,40]),
             (tr('Pomiary'),measure_rows,[36,27,8,20,17,32,62,18,19,13,40,24,28,36,55,14,14,14,34,14]),
-            (tr('Opis'),info_rows,[28,92])]
+            (tr('Opis'),info_rows,[28,92]),
+            (tr('Sumy spoin'),total_rows,[36,32,18,18,22,22,30,18,20,18])]
     with ZipFile(path,'w',ZIP_DEFLATED,compresslevel=6) as zipf:
         zipf.writestr('[Content_Types].xml',
           '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -123,7 +126,7 @@ def export_xlsx(path, samples, fields):
           '<Default Extension="xml" ContentType="application/xml"/>'
           '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
           '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
-          +''.join(f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' for i in range(1,4))
+          +''.join(f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' for i in range(1,len(sheets)+1))
           +'</Types>')
         zipf.writestr('_rels/.rels',
           '<?xml version="1.0" encoding="UTF-8"?>'
@@ -140,8 +143,8 @@ def export_xlsx(path, samples, fields):
         zipf.writestr('xl/_rels/workbook.xml.rels',
           '<?xml version="1.0" encoding="UTF-8"?>'
           '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-          +''.join(f'<Relationship Id="rId{i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{i}.xml"/>' for i in range(1,4))
-          +'<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+          +''.join(f'<Relationship Id="rId{i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{i}.xml"/>' for i in range(1,len(sheets)+1))
+          +f'<Relationship Id="rId{len(sheets)+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
           '</Relationships>')
         zipf.writestr('xl/styles.xml',
           '<?xml version="1.0" encoding="UTF-8"?>'

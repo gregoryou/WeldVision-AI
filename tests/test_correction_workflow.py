@@ -211,7 +211,8 @@ def test_switch_language_preserves_unsaved_project_and_model(window):
     assert win.project is project and win.current_id == uid and project.dirty
     assert len(win.canvas.history) == undo and sample.fg_png == fg
     assert win.ai_model.currentText() == 'facebook/sam-vit-large'
-    assert win.ai_selected_btn.text() == 'Create AI mask — current sample'
+    assert win.ai_selected_btn.text() == 'Analyze selected weld'
+    assert win.ai_group_btn.text() == 'Analyze all welds'
     assert win.approve_btn.text() == 'Approve section area'
     assert win.geometry_panel.buttons['comment'].text() == 'Insert comment'
     win.tabs.setCurrentWidget(win.measurement_tab)

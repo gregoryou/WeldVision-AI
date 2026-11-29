@@ -1,4 +1,4 @@
-# WeldVision AI 3.5.1
+# WeldVision AI 3.6.0
 
 ## Autor i kontakt
 
@@ -53,6 +53,10 @@ Wybierz **Wstaw komentarz** i kliknij miejsce podpisu na zdjęciu, aby wpisać t
 
 W środowisku z wymaganymi pakietami uruchom `python -m pytest -q -ra`. Instrukcja angielska opisuje instalację w środowisku wirtualnym.
 
-## Aktualizacja 3.5.1
+## Aktualizacja bezpieczeństwa 3.5.1
 
-Eksport CSV zabezpiecza pola tekstowe mogące zostać zinterpretowane przez Excel jako formuły, bez zmiany wartości liczbowych i danych projektu. Poprawiono zależności Linux CI dla PyQt6. Zobacz [opis poprawek 3.5.1](RELEASE_NOTES_3_5_1.md).
+Eksport CSV zabezpiecza pola tekstowe mogące zostać zinterpretowane przez Excel jako formuły, bez zmiany wartości liczbowych i danych projektu. Poprawiono zależności Linux CI dla PyQt6. Zobacz [opis poprawek 3.6.0](RELEASE_NOTES_3_5_1.md).
+
+## Wiele spoin na zdjęciu (3.6.0)
+
+Wybierz zdjęcie, skalibruj je, kliknij **Dodaj kolejną spoinę**. Każda pozycja zachowuje własne ROI, FG/BG, maskę, pomiary i status; kalibracja jest wspólna. Przygotuj spoiny osobno, użyj **Analizuj wybraną spoinę** lub **Analizuj wszystkie spoiny** dla bieżącego zdjęcia. Wynik pokazuje sumę po uzupełnieniu masek; nakładanie blokuje sumę. Eksport zawiera indywidualne wyniki oraz arkusz i CSV sum. Projekty schematu 4 wymagają wersji 3.6.0. Zachowaj kopie starszych projektów. Główne panele są podzielone na strony bez suwaków; w dłuższych listach dostępne są strzałki i klawisze Page Up / Page Down. Zestawienie jest częścią okna głównego, a zdjęcie jest zapisywane w projekcie jednokrotnie dla wszystkich spoin.

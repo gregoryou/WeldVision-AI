@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboB
     QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
     QGridLayout, QGroupBox, QHeaderView, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QInputDialog, QMenu, QMessageBox, QPushButton, QScrollArea, QTableWidget,
-    QTableWidgetItem, QVBoxLayout)
+    QTableWidgetItem, QVBoxLayout, QTabWidget, QWidget)
 
 from PyQt6.QtGui import QImage, QPixmap
 
@@ -35,7 +35,12 @@ class GeometryPanel(QGroupBox):
         self._rows = []
         self._multiple = set()
         self._table_event = False
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        self.pages = QTabWidget()
+        self.pages.setUsesScrollButtons(False)
+        outer.addWidget(self.pages)
+        page = QWidget()
+        layout = QVBoxLayout(page)
         tools = QGridLayout()
         self.buttons = {}
 
@@ -69,10 +74,17 @@ class GeometryPanel(QGroupBox):
         self.mode.setWordWrap(True)
         self.mode.setStyleSheet('font-weight:600; padding:4px;')
         layout.addWidget(self.mode)
+        layout.addStretch(1)
+        self.pages.addTab(page, tr('Narzędzia'))
+        page = QWidget()
+        layout = QVBoxLayout(page)
         self.table = QTableWidget(0, 5)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.table.setToolTip(tr('Długie dane: klawisze Page Up / Page Down.'))
         self.table.setObjectName('geometry_object_table')
         self.table.setHorizontalHeaderLabels([tr('Nr'), tr('Typ obiektu'), tr('Nazwa'), tr('Wymiar'), tr('Widoczność')])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setStretchLastSection(True)
         for column, width in enumerate((32, 79, 75, 95, 73)):
             self.table.setColumnWidth(column, width)
@@ -100,6 +112,9 @@ class GeometryPanel(QGroupBox):
         self.canvas.geometry_selected.connect(self._selected_canvas)
         self.canvas.geometry_properties.connect(self.open_properties)
         self.canvas.geometry_context.connect(self.context)
+        self.pages.addTab(page, tr('Obiekty'))
+        page = QWidget()
+        layout = QVBoxLayout(page)
         self.properties = Properties(self.editor, self)
         layout.addWidget(self.properties)
         self.presets = QComboBox()
@@ -119,6 +134,8 @@ class GeometryPanel(QGroupBox):
         actions.setMenu(menu)
         styles.addRow(actions)
         layout.addLayout(styles)
+        layout.addStretch(1)
+        self.pages.addTab(page, tr('Styl'))
 
     @staticmethod
     def _display_name(item):
@@ -304,7 +321,8 @@ class GeometryPanel(QGroupBox):
         uid = self.editor.selected
         if uid:
             self.properties.select(uid, refresh=True)
-            self.window.measurement_tab.ensureWidgetVisible(self.properties, 5, 12)
+            self.window.measurement_tab.setCurrentIndex(0)
+            self.pages.setCurrentIndex(2)
             self.properties.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def edit(self):
@@ -546,6 +564,9 @@ class GeometryPanel(QGroupBox):
         layout = QVBoxLayout(dialog)
         scroll = QScrollArea(dialog)
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         label = QLabel()
         label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         w, h = image.size
@@ -560,6 +581,8 @@ class GeometryPanel(QGroupBox):
         def zoom(state):
             label.setPixmap(pix if state else fitted)
             label.adjustSize()
+            if state:
+                scroll.setFocus()
         native.toggled.connect(zoom)
         layout.addWidget(native)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |

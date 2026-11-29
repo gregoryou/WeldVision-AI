@@ -47,6 +47,8 @@ class ImageCanvas(QWidget):
         self.img = None
         self.qimg = QImage()
         self.mask = None
+        self.group_mask = None
+        self.show_group_overlay = False
         self.fg = None
         self.bg = None
 
@@ -517,10 +519,13 @@ class ImageCanvas(QWidget):
 
         # Nakładki są przeliczane wyłącznie po zmianie danych, nie podczas zoom/pan.
         if self.show_overlay and not self.clean_measurement_view:
-            layer=self._layer('mask',self.mask,0,100)
+            if self.show_group_overlay and self.group_mask is not None:
+                layer=self._layer('group_mask',self.group_mask,0,100)
+            else:
+                layer=self._layer('mask',self.mask,0,100)
             if layer is not None:
                 p.drawImage(target,layer)
-        if self.show_seeds and not self.clean_measurement_view:
+        if self.show_seeds and not self.clean_measurement_view and not self.show_group_overlay:
             fg=self._layer('fg',self.fg,1,180)
             bg=self._layer('bg',self.bg,2,180)
             if fg is not None:
@@ -593,7 +598,7 @@ class ImageCanvas(QWidget):
 
         # ROI
         roi = self.get_roi()
-        if roi and not self.clean_measurement_view:
+        if roi and not self.clean_measurement_view and not self.show_group_overlay:
             x1, y1, x2, y2 = roi
             a = self.image_to_widget((x1, y1))
             b = self.image_to_widget((x2, y2))
