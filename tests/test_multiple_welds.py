@@ -56,8 +56,11 @@ def test_calibration_propagates_and_project_roundtrip(tmp_path):
     assert b.state == STATUS_REVIEW
     path = tmp_path / 'joint.weldproj'
     save_project(p,path)
+    with zipfile.ZipFile(path) as z:
+        assert len([n for n in z.namelist() if n.startswith('images/')]) == 1
     q = load_project(path)
     try:
+        assert q.samples[0].image_path == q.samples[1].image_path
         assert len(q.welds_for(q.samples[0])) == 2
         assert q.samples[0].calibration_matrix() == q.samples[1].calibration_matrix()
         assert q.samples[1].weld_number == 2

@@ -595,5 +595,8 @@
   "Sprawdź wspólną kalibrację.": "Check shared calibration.",
   "Uzupełnij maski wszystkich spoin.": "Complete all weld masks.",
   "Osiągnięto limit próbek projektu.": "Project sample limit reached.",
-  "Segmentacja zastępuje tylko maskę aktywnej spoiny.": "Segmentation replaces only the active weld mask."
+  "Segmentacja zastępuje tylko maskę aktywnej spoiny.": "Segmentation replaces only the active weld mask.",
+  "Długie dane: klawisze Page Up / Page Down.": "Long lists: use Page Up / Page Down.",
+  "Bieżący wynik": "Current result",
+  "Zestawienie": "Summary"
 }

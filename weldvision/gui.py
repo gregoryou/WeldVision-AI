@@ -83,6 +83,7 @@ class MainWindow(QMainWindow):
         self.list_widget = QListWidget()
         self.list_widget.setMinimumWidth(180)
         self.list_widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list_widget.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.search_samples = QLineEdit()
         self.search_samples.setPlaceholderText(tr('Szukaj próbki lub zdjęcia...'))
         self.search_samples.textChanged.connect(self._filter_samples)
@@ -127,6 +128,7 @@ class MainWindow(QMainWindow):
         view_l.setContentsMargins(3,3,3,3)
         self.image_header = QLabel(tr('Dodaj zdjęcie lub otwórz projekt'))
         self.image_header.setStyleSheet('font-weight:600;padding:4px')
+        self.image_header.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         view_l.addWidget(self.image_header)
         view_l.addWidget(self.canvas, 1)
         show = QHBoxLayout()
@@ -316,6 +318,9 @@ class MainWindow(QMainWindow):
         self.measure_button.clicked.connect(self._start_measurement)
         ml.addWidget(self.measure_button)
         self.measure_table = QTableWidget(0, 3)
+        self.measure_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.measure_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.measure_table.setToolTip(tr('Długie dane: klawisze Page Up / Page Down.'))
         self.measure_table.setObjectName('measurement_table')
         self.measure_table.setHorizontalHeaderLabels([tr('Nr'), tr('Wymiar'), tr('Wynik [mm]')])
         self.measure_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -452,6 +457,8 @@ class MainWindow(QMainWindow):
         l.addWidget(self.ai_info)
         self.ai_log = QTextEdit()
         self.ai_log.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.ai_log.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.ai_log.setToolTip(tr('Długie dane: klawisze Page Up / Page Down.'))
         self.ai_log.setReadOnly(True)
         self.ai_log.setPlaceholderText(tr('Komunikaty analizy...'))
         self.ai_log.setMinimumHeight(80)
@@ -534,6 +541,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.review_group)
 
     def _tab_results(self):
+        self.results_tab = QTabWidget()
+        self.results_tab.setUsesScrollButtons(False)
         panel=QWidget()
         l=QVBoxLayout(panel)
         self.lbl_status=QLabel(tr('Status próbki: —'))
@@ -564,8 +573,34 @@ class MainWindow(QMainWindow):
         b_export.clicked.connect(self.export_all)
         l.addWidget(b_export)
         l.addStretch(1)
-        self.results_tab = panel
-        self.tabs.addTab(panel,tr('Wynik'))
+        self.results_tab.addTab(panel,tr('Bieżący wynik'))
+        panel=QWidget()
+        l=QVBoxLayout(panel)
+        self.results_table = QTableWidget(0,4)
+        self.results_table.setHorizontalHeaderLabels([tr('Próbka'),tr('Status'),'A [mm²]','V [cm³/m]'])
+        self.results_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.results_table.verticalHeader().hide()
+        self.results_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.results_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.results_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.results_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.results_table.setToolTip(tr('Długie dane: klawisze Page Up / Page Down.'))
+        self.results_table.cellDoubleClicked.connect(self._open_result_row)
+        l.addWidget(self.results_table,1)
+        nav=QHBoxLayout()
+        prev=QPushButton(tr('◀ Poprzednia'))
+        nxt=QPushButton(tr('Następna ▶'))
+        prev.clicked.connect(lambda: self._move_result_row(-1))
+        nxt.clicked.connect(lambda: self._move_result_row(1))
+        nav.addWidget(prev)
+        nav.addWidget(nxt)
+        l.addLayout(nav)
+        back=QPushButton(tr('Bieżący wynik'))
+        back.clicked.connect(lambda: self.results_tab.setCurrentIndex(0))
+        l.addWidget(back)
+        self.results_tab.addTab(panel,tr('Zestawienie'))
+        self.results_tab.currentChanged.connect(self._refresh_results_table_page)
+        self.tabs.addTab(self.results_tab,tr('Wynik'))
 
     def _make_actions(self):
         self.main_toolbar = bar = QToolBar(tr('Najważniejsze działania'))
@@ -1069,6 +1104,8 @@ class MainWindow(QMainWindow):
         self.add_weld_button.setEnabled(bool(s and self.process is None))
         self.ai_group_btn.setEnabled(bool(s and self.process is None and len(self.project.welds_for(s)) > 1))
         self.group_result.clear()
+        if not s:
+            self.results_table.setRowCount(0)
         self.canvas.group_mask = None
         self.canvas.invalidate_layers()
         if not s:
@@ -1107,6 +1144,8 @@ class MainWindow(QMainWindow):
                 title += '\n' + status
             self.group_result.setText(title)
         self._update_correction_workflow(s, area_per_pixel is not None, m['px2'] > 0)
+        if self.results_tab.currentIndex()==1:
+            self._refresh_results_table_page(1)
 
     def _update_correction_workflow(self, sample, calibrated=False, has_mask=False):
         analyzing = self.process is not None and self.process_kind == 'ai'
@@ -1161,6 +1200,7 @@ class MainWindow(QMainWindow):
                     tr('{} | {} | Status: {}').format(f'{s.name}', f'{s.source_name}', tr(display[1])))
             if self.project.samples and row>=0:
                 self.list_widget.setCurrentRow(min(row,len(self.project.samples)-1))
+                self.list_widget.scrollToItem(self.list_widget.currentItem())
         finally:
             self.list_widget.blockSignals(False)
         self._filter_samples(self.search_samples.text())
@@ -1516,35 +1556,47 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self,tr('Błąd eksportu'),str(exc))
 
+    def _refresh_results_table_page(self, index):
+        if index != 1:
+            return
+        self.results_table.setRowCount(len(self.project.samples))
+        for i,s in enumerate(self.project.samples):
+            m=s.summary()
+            name=s.name + (f' · {tr("Spoina")} {s.weld_number}' if s.image_group else '')
+            state=STATUS_DISPLAY.get(s.state,('',s.state))
+            vals=[name, state[0],
+                  '—' if m['pole_mm2'] is None else f'{m["pole_mm2"]:.4f}',
+                  '—' if m['objetosc_cm3_m'] is None else f'{m["objetosc_cm3_m"]:.4f}']
+            detail=(name+' | '+tr(state[1])+
+                    f' | {s.density:.4f} g/cm³ | {s.model_id}')
+            for j,v in enumerate(vals):
+                item=QTableWidgetItem(v)
+                item.setToolTip(detail)
+                self.results_table.setItem(i,j,item)
+        if self.project.samples:
+            row=next((i for i,s in enumerate(self.project.samples) if s.uid==self.current_id),0)
+            self.results_table.selectRow(row)
+            self.results_table.scrollToItem(self.results_table.item(row,0))
+
+    def _move_result_row(self, direction):
+        if self.results_table.rowCount():
+            row=max(0,min(self.results_table.rowCount()-1,self.results_table.currentRow()+direction))
+            self.results_table.selectRow(row)
+            self.results_table.scrollToItem(self.results_table.item(row,0))
+
+    def _open_result_row(self, row, column):
+        if 0 <= row < len(self.project.samples):
+            self._select_id(self.project.samples[row].uid)
+            self.results_tab.setCurrentIndex(0)
+
     def show_results_table(self):
         if not self.project.samples:
             return
         self._commit_current()
-        # Separate modal table dialog, responsive and easy copy via selection
-        from PyQt6.QtWidgets import QDialog
-        dialog=QDialog(self)
-        dialog.setWindowTitle(tr('WeldVision AI — wyniki wszystkich próbek'))
-        dialog.resize(1070,550)
-        lay=QVBoxLayout(dialog)
-        fields=[tr('Próbka'),tr('Status'),tr('Pole [mm²]'),tr('Gęstość [g/cm³]'),tr('Masa [kg/m]'),tr('Model AI')]
-        table=QTableWidget(len(self.project.samples),len(fields))
-        table.setHorizontalHeaderLabels(fields)
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        for i,s in enumerate(self.project.samples):
-            m=s.summary()
-            vals=[s.name,tr(STATUS_DISPLAY.get(s.state,('',s.state))[1]),
-                  '—' if m['pole_mm2'] is None else f'{m["pole_mm2"]:.4f}',
-                  f'{s.density:.4f}', '—' if m['masa_kg_m'] is None else f'{m["masa_kg_m"]:.6f}', s.model_id]
-            for j,v in enumerate(vals):
-                table.setItem(i,j,QTableWidgetItem(v))
-        lay.addWidget(table)
-        b=QPushButton(tr('Zamknij'))
-        b.clicked.connect(dialog.accept)
-        lay.addWidget(b)
-        dialog.exec()
+        self.tabs.setCurrentWidget(self.results_tab)
+        self.results_tab.setCurrentIndex(1)
+        self._refresh_results_table_page(1)
 
-    # ------------------ AI ------------------
     def _seed_points(self,arr,limit=40):
         ys,xs=np.where(arr>0)
         if len(xs)==0:

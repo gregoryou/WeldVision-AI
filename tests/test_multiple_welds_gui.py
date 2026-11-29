@@ -4,7 +4,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import numpy as np
 import pytest
 from PyQt6.QtWidgets import QApplication, QScrollArea
-from PyQt6.QtCore import QSettings
+from PyQt6.QtCore import QSettings, Qt
 from weldvision import gui
 from weldvision.core import image_write
 
@@ -55,6 +55,21 @@ def test_group_actions_and_layout(tmp_path, monkeypatch):
         assert not w.splitter.handle(2).isEnabled()
         assert w.tabs.tabBar().isHidden()
         assert w.step_picker.count() == w.tabs.count()
+        w.show_results_table()
+        assert w.results_tab.currentIndex() == 1
+        assert w.results_table.rowCount() == 2
+        assert w.results_table.item(1,2).text() == '25.0000'
+        for widget in (w.list_widget,w.measure_table,w.geometry_panel.table,w.ai_log,w.results_table):
+            assert widget.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+            assert widget.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        for width,height in ((1366,768),(1600,900)):
+            w.resize(width,height)
+            for i in range(w.tabs.count()):
+                w.tabs.setCurrentIndex(i)
+                app.processEvents()
+                assert w.width() <= width and w.height() <= height
+                assert w.tabs.currentWidget().geometry().bottom() <= w.tabs.height()
+                assert w.next_step.geometry().bottom() <= w.next_step.parentWidget().height()
     finally:
         w.project.dirty = False
         w.close()

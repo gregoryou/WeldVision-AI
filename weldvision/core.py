@@ -315,7 +315,7 @@ class Project:
             sample.weld_number = 1
         number = max(s.weld_number for s in group) + 1
         other = Sample(uid=uuid.uuid4().hex,
-                       name=f'{sample.source_name} / {tr("Spoina")} {number}',
+                       name=f'{sample.source_name} [{number}]',
                        image_path=sample.image_path, source_name=sample.source_name,
                        original_path=sample.original_path, dimensions=sample.dimensions,
                        density=sample.density, known_mm=sample.known_mm,
@@ -453,13 +453,21 @@ def save_project(project: Project, dest, backup=True, mark_clean=True):
                 "device": project.device, "items": []}
         with zipfile.ZipFile(tmp_path, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=3,
                              allowZip64=True) as z:
+            shared_images = {}
             for s in project.samples:
                 if not Path(s.image_path).is_file():
                     raise FileNotFoundError(tr('Nie odnaleziono obrazu: {}').format(f'{s.image_path}'))
                 src = Path(s.image_path)
                 suffix = src.suffix.lower() if src.suffix.lower() in ('.png','.jpg','.jpeg','.tif','.tiff','.bmp') else '.png'
-                image_arc = f"images/{s.uid}{suffix}"
-                z.write(src, image_arc)
+                if s.image_group and s.image_group in shared_images:
+                    image_arc, original = shared_images[s.image_group]
+                    if src != original and src.read_bytes() != original.read_bytes():
+                        raise ValueError('Weld group source images differ')
+                else:
+                    image_arc = f"images/{s.uid}{suffix}"
+                    z.write(src, image_arc)
+                    if s.image_group:
+                        shared_images[s.image_group] = (image_arc, src)
                 data = s.meta()
                 data["image_file"] = image_arc
                 data["masks"] = {}
@@ -527,6 +535,7 @@ def load_project(path):
     try:
         with zipfile.ZipFile(path) as z:
             md = _zip_checked(z)
+            extracted = {}
             for i, info in enumerate(md['items']):
                 legacy = 'schema' not in md or md.get('schema') == 1
                 if legacy:
@@ -567,8 +576,12 @@ def load_project(path):
                     image_arc = info['image_file']
                     if image_arc not in z.namelist():
                         raise ValueError(tr('Brak obrazu {}').format(f"{info.get('name', i)}"))
-                    dest = Path(tmp.name) / f'{uid}{Path(image_arc).suffix}'
-                    dest.write_bytes(_archive_bytes(z.getinfo(image_arc), z))
+                    if image_arc in extracted:
+                        dest = extracted[image_arc]
+                    else:
+                        dest = Path(tmp.name) / f'{uid}{Path(image_arc).suffix}'
+                        dest.write_bytes(_archive_bytes(z.getinfo(image_arc), z))
+                        extracted[image_arc] = dest
                     image = image_read(dest)
                     if image is None:
                         raise ValueError(tr('Uszkodzony obraz'))
@@ -601,7 +614,8 @@ def load_project(path):
                 raise ValueError('Duplicate weld number')
             if members and (sample.dimensions != members[0].dimensions or
                             sample.calibration_matrix() != members[0].calibration_matrix() or
-                            Path(sample.image_path).read_bytes() != Path(members[0].image_path).read_bytes()):
+                            (sample.image_path != members[0].image_path and
+                             Path(sample.image_path).read_bytes() != Path(members[0].image_path).read_bytes())):
                 raise ValueError('Weld group does not share source image and calibration')
             members.append(sample)
         proj = Project(samples, path=str(path), storage=tmp)
